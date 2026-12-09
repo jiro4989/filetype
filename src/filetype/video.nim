@@ -192,6 +192,72 @@ func isMp4*(buf: openArray[byte]): bool =
 
 generateFileFunc Mp4
 
+func isM4v*(buf: openArray[byte]): bool =
+  return 10 < buf.len and
+    buf[4] == 'f'.byte and buf[5] == 't'.byte and
+    buf[6] == 'y'.byte and buf[7] == 'p'.byte and
+    buf[8] == 'M'.byte and buf[9] == '4'.byte and
+    buf[10] == 'V'.byte
+generateFileFunc M4v
+
+func containsEbmlMarker(buf, marker: openArray[byte]): bool =
+  var i = 4
+  while i + 1 + marker.len + 1 <= buf.len:
+    if buf[i] == 0x42'u8 and buf[i + 1] == 0x82'u8:
+      var found = true
+      for j in 0..<marker.len:
+        if buf[i + 2 + j] != marker[j]:
+          found = false
+          break
+      if found:
+        return true
+    inc(i)
+  return false
+
+func isMkv*(buf: openArray[byte]): bool =
+  return 3 < buf.len and
+    buf[0] == 0x1a'u8 and buf[1] == 0x45 and
+    buf[2] == 0xdf and buf[3] == 0xa3 and
+    buf.containsEbmlMarker(@['m'.byte, 'a'.byte, 't'.byte, 'r'.byte,
+        'o'.byte, 's'.byte, 'k'.byte, 'a'.byte])
+generateFileFunc Mkv
+
+func isWebm*(buf: openArray[byte]): bool =
+  return 3 < buf.len and
+    buf[0] == 0x1a'u8 and buf[1] == 0x45 and
+    buf[2] == 0xdf and buf[3] == 0xa3 and
+    buf.containsEbmlMarker(@['w'.byte, 'e'.byte, 'b'.byte, 'm'.byte])
+generateFileFunc Webm
+
+func isMov*(buf: openArray[byte]): bool =
+  if buf.len <= 15:
+    return false
+  if buf[0] == 0x00'u8 and buf[1] == 0x00 and buf[2] == 0x00 and
+      (buf[3] == 0x14 or buf[3] == 0x20) and
+      buf[4] == 'f'.byte and buf[5] == 't'.byte and
+      buf[6] == 'y'.byte and buf[7] == 'p'.byte and
+      buf[8] == 'q'.byte and buf[9] == 't'.byte:
+    return true
+  if buf[4] == 'm'.byte and buf[5] == 'o'.byte and
+      buf[6] == 'o'.byte and buf[7] == 'v'.byte:
+    return true
+  if buf[4] == 'm'.byte and buf[5] == 'd'.byte and
+      buf[6] == 'a'.byte and buf[7] == 't'.byte:
+    return true
+  if buf[12] == 'm'.byte and buf[13] == 'd'.byte and
+      buf[14] == 'a'.byte and buf[15] == 't'.byte:
+    return true
+  return false
+generateFileFunc Mov
+
+func is3gp*(buf: openArray[byte]): bool =
+  return 10 < buf.len and
+    buf[4] == 'f'.byte and buf[5] == 't'.byte and
+    buf[6] == 'y'.byte and buf[7] == 'p'.byte and
+    buf[8] == '3'.byte and buf[9] == 'g'.byte and
+    buf[10] == 'p'.byte
+generateFileFunc "3gp"
+
 const
   videoMatcher* = @[
     (typeWmv, isWmv),
@@ -199,4 +265,9 @@ const
     (typeAvi, isAvi),
     (typeMpeg, isMpeg),
     (typeMp4, isMp4),
+    (typeM4v, isM4v),
+    (typeMkv, isMkv),
+    (typeWebm, isWebm),
+    (typeMov, isMov),
+    (type3gp, is3gp),
   ]

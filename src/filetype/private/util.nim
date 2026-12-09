@@ -17,7 +17,7 @@ when not defined js:
   proc readMagicNubmer*(file: string): seq[byte] =
     if not fileExists(file): return
 
-    const maxSize = 1024
+    const maxSize = 8192
     let fileSize = file.getFileSize()
     let size =
       if fileSize < maxSize: fileSize.int
