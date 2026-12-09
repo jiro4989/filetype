@@ -1,6 +1,7 @@
 import filetype/types
 import filetype/archive
 import filetype/audio
+import filetype/document
 import filetype/font
 import filetype/image
 import filetype/video
@@ -8,11 +9,12 @@ import filetype/video
 export types
 export archive
 export audio
+export document
 export font
 export image
 export video
 
-const allMatchers = @[imageMatcher, archiveMatcher, audioMatcher, fontMatcher, videoMatcher]
+const allMatchers = @[imageMatcher, documentMatcher, archiveMatcher, audioMatcher, fontMatcher, videoMatcher]
 
 proc match*(buf: openArray[byte]): FileType =
   ## Returns a file type from matched magic number.

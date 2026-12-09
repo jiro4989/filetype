@@ -31,6 +31,7 @@ const
   typeMachO* = newFileType("application/x-mach-binary", "macho")
   typeZstd* = newFileType("application/zstd", "zst")
   typeParquet* = newFileType("application/vnd.apache.parquet", "parquet")
+  typeLz4* = newFileType("application/x-lz4", "lz4")
 
   magicNumberGz = @[0x1f'u8, 0x8b, 0x8]
   magicNumberBz2 = @[0x42'u8, 0x5a, 0x68]
@@ -51,6 +52,7 @@ const
   magicNumberElf = @[0x7f'u8, 0x45, 0x4c, 0x46]
   magicNumberZstd = @[0x28'u8, 0xb5, 0x2f, 0xfd]
   magicNumberParquet = @[0x50'u8, 0x41, 0x52, 0x31]
+  magicNumberLz4 = @[0x04'u8, 0x22, 0x4d, 0x18]
 
 generateFunc Gz
 generateFunc Bz2
@@ -70,6 +72,7 @@ generateFunc Rpm
 generateFunc Elf
 generateFunc Zstd
 generateFunc Parquet
+generateFunc Lz4
 
 func isZip*(buf: openArray[byte]): bool =
   if 3 < buf.len:
@@ -185,5 +188,6 @@ const
     (typeDcm, isDcm),
     (typeMachO, isMachO),
     (typeParquet, isParquet),
+    (typeLz4, isLz4),
   ]
 

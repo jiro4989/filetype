@@ -21,14 +21,15 @@ suite "allMatchers":
 
   test "wired matcher counts lock current implementation":
     check imageMatcher.len == 15
-    check archiveMatcher.len == 27
+    check archiveMatcher.len == 28
+    check documentMatcher.len == 9
     check audioMatcher.len == 9
     check fontMatcher.len == 4
     check videoMatcher.len == 10
     var total = 0
     for matcher in allMatchers:
       total += matcher.len
-    check total == 65
+    check total == 75
 
 suite "proc match":
   test "returns empty for empty buffer":
@@ -336,6 +337,13 @@ suite "proc match":
     check buf.match() == typeParquet
     check buf.match().mime.value == "application/vnd.apache.parquet"
 
+  test "archive: lz4":
+    let buf = @[0x04'u8, 0x22, 0x4d, 0x18, 0x40]
+    check buf.isLz4
+    check buf.match() == typeLz4
+    check buf.match().mime.value == "application/x-lz4"
+    check buf.match().extension == "lz4"
+
   # audio
   test "audio: midi":
     let buf = @[0x4d'u8, 0x54, 0x68, 0x64, 0x00]
@@ -398,6 +406,117 @@ suite "proc match":
     check buf.isAiff
     check not buf.isWav
     check buf.match() == typeAiff
+
+  # document
+  test "document: doc":
+    var buf = newSeq[byte](520)
+    buf[0] = 0xd0'u8
+    buf[1] = 0xcf
+    buf[2] = 0x11
+    buf[3] = 0xe0
+    buf[512] = 0xec
+    buf[513] = 0xa5
+    check buf.isDoc
+    check not buf.isXls
+    check not buf.isPpt
+    check buf.match() == typeDoc
+    check buf.match().mime.value == "application/msword"
+
+  test "document: xls":
+    var buf = newSeq[byte](520)
+    buf[0] = 0xd0'u8
+    buf[1] = 0xcf
+    buf[2] = 0x11
+    buf[3] = 0xe0
+    buf[512] = 0x09
+    buf[513] = 0x08
+    check buf.isXls
+    check not buf.isDoc
+    check buf.match() == typeXls
+
+  test "document: ppt":
+    var buf = newSeq[byte](520)
+    buf[0] = 0xd0'u8
+    buf[1] = 0xcf
+    buf[2] = 0x11
+    buf[3] = 0xe0
+    buf[512] = 0xa0
+    buf[513] = 0x46
+    check buf.isPpt
+    check not buf.isDoc
+    check buf.match() == typePpt
+
+  test "document: docx direct entry":
+    let buf = @[0x50'u8, 0x4b, 0x03, 0x04] & newSeq[byte](26) &
+      @['w'.byte, 'o'.byte, 'r'.byte, 'd'.byte, '/'.byte]
+    check buf.isDocx
+    check not buf.isXlsx
+    check not buf.isPptx
+    check buf.match() == typeDocx
+    check buf.match().mime.value ==
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+
+  test "document: xlsx direct entry":
+    let buf = @[0x50'u8, 0x4b, 0x03, 0x04] & newSeq[byte](26) &
+      @['x'.byte, 'l'.byte, '/'.byte]
+    check buf.isXlsx
+    check buf.match() == typeXlsx
+
+  test "document: pptx direct entry":
+    let buf = @[0x50'u8, 0x4b, 0x03, 0x04] & newSeq[byte](26) &
+      @['p'.byte, 'p'.byte, 't'.byte, '/'.byte]
+    check buf.isPptx
+    check buf.match() == typePptx
+
+  test "document: odt":
+    var buf = newSeq[byte](38 + 39)
+    buf[0] = 'P'.byte
+    buf[1] = 'K'.byte
+    buf[2] = 0x03
+    buf[3] = 0x04
+    buf[18] = 39
+    buf[22] = 39
+    buf[26] = 8
+    for i, c in "mimetype":
+      buf[30 + i] = c.byte
+    for i, c in "application/vnd.oasis.opendocument.text":
+      buf[38 + i] = c.byte
+    check buf.isOdt
+    check not buf.isOds
+    check buf.match() == typeOdt
+    check buf.match().mime.value == "application/vnd.oasis.opendocument.text"
+
+  test "document: ods":
+    var buf = newSeq[byte](38 + 46)
+    buf[0] = 'P'.byte
+    buf[1] = 'K'.byte
+    buf[2] = 0x03
+    buf[3] = 0x04
+    buf[18] = 46
+    buf[22] = 46
+    buf[26] = 8
+    for i, c in "mimetype":
+      buf[30 + i] = c.byte
+    for i, c in "application/vnd.oasis.opendocument.spreadsheet":
+      buf[38 + i] = c.byte
+    check buf.isOds
+    check buf.match() == typeOds
+
+  test "document: odp":
+    var buf = newSeq[byte](38 + 47)
+    buf[0] = 'P'.byte
+    buf[1] = 'K'.byte
+    buf[2] = 0x03
+    buf[3] = 0x04
+    buf[18] = 47
+    buf[22] = 47
+    buf[26] = 8
+    for i, c in "mimetype":
+      buf[30 + i] = c.byte
+    for i, c in "application/vnd.oasis.opendocument.presentation":
+      buf[38 + i] = c.byte
+    check buf.isOdp
+    check buf.match() == typeOdp
 
   # font
   test "font: woff":
@@ -627,6 +746,9 @@ suite "proc matchFile":
   test "archive: parquet":
     check matchFile(sampleFile("parquet")).mime.value == "application/vnd.apache.parquet"
     check matchFile(sampleFile("parquet")).extension == "parquet"
+  test "archive: lz4":
+    check matchFile(sampleFile("lz4")).mime.value == "application/x-lz4"
+    check matchFile(sampleFile("lz4")).extension == "lz4"
 
   # audio
   test "audio: midi":
@@ -707,6 +829,40 @@ suite "proc matchFile":
     check matchFile(sampleFile("3gp")).mime.value == "video/3gpp"
     check matchFile(sampleFile("3gp")).extension == "3gp"
 
+  # document
+  test "document: doc":
+    check matchFile(sampleFile("doc")).mime.value == "application/msword"
+    check matchFile(sampleFile("doc")).extension == "doc"
+  test "document: docx":
+    check matchFile(sampleFile("docx")).mime.value ==
+      "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    check matchFile(sampleFile("docx")).extension == "docx"
+  test "document: xls":
+    check matchFile(sampleFile("xls")).mime.value == "application/vnd.ms-excel"
+    check matchFile(sampleFile("xls")).extension == "xls"
+  test "document: xlsx":
+    check matchFile(sampleFile("xlsx")).mime.value ==
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    check matchFile(sampleFile("xlsx")).extension == "xlsx"
+  test "document: ppt":
+    check matchFile(sampleFile("ppt")).mime.value == "application/vnd.ms-powerpoint"
+    check matchFile(sampleFile("ppt")).extension == "ppt"
+  test "document: pptx":
+    check matchFile(sampleFile("pptx")).mime.value ==
+      "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+    check matchFile(sampleFile("pptx")).extension == "pptx"
+  test "document: odt":
+    check matchFile(sampleFile("odt")).mime.value == "application/vnd.oasis.opendocument.text"
+    check matchFile(sampleFile("odt")).extension == "odt"
+  test "document: ods":
+    check matchFile(sampleFile("ods")).mime.value ==
+      "application/vnd.oasis.opendocument.spreadsheet"
+    check matchFile(sampleFile("ods")).extension == "ods"
+  test "document: odp":
+    check matchFile(sampleFile("odp")).mime.value ==
+      "application/vnd.oasis.opendocument.presentation"
+    check matchFile(sampleFile("odp")).extension == "odp"
+
   # others
   test "returns empty when a file doesn't exist":
     check matchFile("hello.world").mime.value == ""
@@ -762,6 +918,7 @@ suite "proc isXXXFile":
   test "archive: dcm": check isDcmFile(sampleFile("dcm"))
   test "archive: macho": check isMachOFile(sampleFile("macho"))
   test "archive: parquet": check isParquetFile(sampleFile("parquet"))
+  test "archive: lz4": check isLz4File(sampleFile("lz4"))
   test "archive: negative": check not isZipFile(sampleFile("gz"))
 
   # audio
@@ -775,6 +932,18 @@ suite "proc isXXXFile":
   test "audio: m4a": check isM4aFile(sampleFile("m4a"))
   test "audio: aiff": check isAiffFile(sampleFile("aiff"))
   test "audio: negative": check not isWavFile(sampleFile("mp3"))
+
+  # document
+  test "document: doc": check isDocFile(sampleFile("doc"))
+  test "document: docx": check isDocxFile(sampleFile("docx"))
+  test "document: xls": check isXlsFile(sampleFile("xls"))
+  test "document: xlsx": check isXlsxFile(sampleFile("xlsx"))
+  test "document: ppt": check isPptFile(sampleFile("ppt"))
+  test "document: pptx": check isPptxFile(sampleFile("pptx"))
+  test "document: odt": check isOdtFile(sampleFile("odt"))
+  test "document: ods": check isOdsFile(sampleFile("ods"))
+  test "document: odp": check isOdpFile(sampleFile("odp"))
+  test "document: negative": check not isDocxFile(sampleFile("zip"))
 
   # font
   test "font: woff": check isWoffFile(sampleFile("woff"))
