@@ -20,16 +20,17 @@ suite "allMatchers":
     check items.len == dep.len
 
   test "wired matcher counts lock current implementation":
-    check imageMatcher.len == 15
-    check archiveMatcher.len == 28
+    check imageMatcher.len == 21
+    check archiveMatcher.len == 33
+    check applicationMatcher.len == 5
     check documentMatcher.len == 9
-    check audioMatcher.len == 9
-    check fontMatcher.len == 4
+    check audioMatcher.len == 16
+    check fontMatcher.len == 5
     check videoMatcher.len == 10
     var total = 0
     for matcher in allMatchers:
       total += matcher.len
-    check total == 75
+    check total == 99
 
 suite "proc match":
   test "returns empty for empty buffer":
@@ -167,6 +168,55 @@ suite "proc match":
     check buf.isExr
     check buf.match() == typeExr
     check buf.match().extension == "exr"
+
+  test "image: icns":
+    let buf = @['i'.byte, 'c'.byte, 'n'.byte, 's'.byte, 0x00'u8]
+    check buf.isIcns
+    check buf.match() == typeIcns
+
+  test "image: dds":
+    let buf = @['D'.byte, 'D'.byte, 'S'.byte, ' '.byte, 0x7c'u8]
+    check buf.isDds
+    check buf.match() == typeDds
+
+  test "image: ktx1":
+    let buf = @[0xab'u8, 0x4b, 0x54, 0x58, 0x20, 0x31, 0x31, 0xbb, 0x0d, 0x0a,
+        0x1a, 0x0a]
+    check buf.isKtx
+    check buf.match() == typeKtx
+    check buf.match().mime.value == "image/ktx"
+
+  test "image: ktx2":
+    let buf = @[0xab'u8, 0x4b, 0x54, 0x58, 0x20, 0x32, 0x30, 0xbb, 0x0d, 0x0a,
+        0x1a, 0x0a]
+    check buf.isKtx
+    check buf.match() == typeKtx
+
+  test "image: fits":
+    let buf = @['S'.byte, 'I'.byte, 'M'.byte, 'P'.byte, 'L'.byte, 'E'.byte,
+        ' '.byte, ' '.byte, '='.byte, ' '.byte]
+    check buf.isFits
+    check buf.match() == typeFits
+
+  test "image: xcf":
+    let buf = @['g'.byte, 'i'.byte, 'm'.byte, 'p'.byte, ' '.byte, 'x'.byte,
+        'c'.byte, 'f'.byte, ' '.byte]
+    check buf.isXcf
+    check buf.match() == typeXcf
+
+  test "image: jxl codestream":
+    let buf = @[0xff'u8, 0x0a, 0x00, 0x00]
+    check buf.isJxl
+    check not buf.isJpeg
+    check buf.match() == typeJxl
+
+  test "image: jxl container":
+    let buf = @[0x00'u8, 0x00, 0x00, 0x0c, 'J'.byte, 'X'.byte, 'L'.byte,
+        ' '.byte, 0x0d'u8, 0x0a, 0x87, 0x0a]
+    check buf.isJxl
+    check not buf.isJpeg2000
+    check buf.match() == typeJxl
+    check buf.match().mime.value == "image/jxl"
 
   # archive
   test "archive: gz":
@@ -337,6 +387,51 @@ suite "proc match":
     check buf.match() == typeParquet
     check buf.match().mime.value == "application/vnd.apache.parquet"
 
+  test "archive: lzop":
+    let buf = @[0x89'u8, 0x4c, 0x5a, 0x4f, 0x00, 0x0d, 0x0a, 0x1a, 0x0a]
+    check buf.isLzop
+    check not buf.isPng
+    check buf.match() == typeLzop
+
+  test "archive: cpio":
+    for variant in [@['0'.byte, '7'.byte, '0'.byte, '7'.byte, '0'.byte,
+        '1'.byte], @['0'.byte, '7'.byte, '0'.byte, '7'.byte, '0'.byte,
+        '2'.byte]]:
+      check variant.isCpio
+      check variant.match() == typeCpio
+
+  test "archive: qcow2":
+    let buf = @[0x51'u8, 0x46, 0x49, 0xfb, 0x00]
+    check buf.isQcow2
+    check buf.match() == typeQcow2
+
+  test "archive: vmdk descriptor":
+    let buf = @['#'.byte, ' '.byte, 'D'.byte, 'i'.byte, 's'.byte, 'k'.byte,
+        ' '.byte, 'D'.byte, 'e'.byte, 's'.byte, 'c'.byte, 'r'.byte, 'i'.byte,
+        'p'.byte, 't'.byte, 'o'.byte, 'r'.byte, 'F'.byte, 'i'.byte, 'l'.byte,
+        'e'.byte]
+    check buf.isVmdk
+    check not buf.isAmr
+    check buf.match() == typeVmdk
+
+  test "archive: vmdk sparse":
+    let buf = @['K'.byte, 'D'.byte, 'M'.byte, 'V'.byte, 0x00'u8]
+    check buf.isVmdk
+    check buf.match() == typeVmdk
+
+  test "archive: epub":
+    var buf = newSeq[byte](64)
+    buf[0] = 0x50'u8
+    buf[1] = 0x4b
+    buf[2] = 0x03
+    buf[3] = 0x04
+    for i, c in "mimetypeapplication/epub+zip":
+      buf[30 + i] = c.byte
+    check buf.isEpub
+    check buf.isZip
+    check buf.match() == typeEpub
+    check buf.match().mime.value == "application/epub+zip"
+
   test "archive: lz4":
     let buf = @[0x04'u8, 0x22, 0x4d, 0x18, 0x40]
     check buf.isLz4
@@ -406,6 +501,93 @@ suite "proc match":
     check buf.isAiff
     check not buf.isWav
     check buf.match() == typeAiff
+
+  test "audio: opus":
+    var buf = newSeq[byte](36)
+    buf[0] = 'O'.byte
+    buf[1] = 'g'.byte
+    buf[2] = 'g'.byte
+    buf[3] = 'S'.byte
+    for i, c in "OpusHead":
+      buf[28 + i] = c.byte
+    check buf.isOpus
+    check buf.isOgg
+    check buf.match() == typeOpus
+
+  test "audio: dff":
+    let buf = @['F'.byte, 'R'.byte, 'M'.byte, '8'.byte, 0x00'u8, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 'D'.byte, 'S'.byte, 'D'.byte, ' '.byte]
+    check buf.isDff
+    check not buf.isAiff
+    check buf.match() == typeDff
+
+  test "audio: ape":
+    let buf = @['M'.byte, 'A'.byte, 'C'.byte, ' '.byte, 0x00'u8]
+    check buf.isApe
+    check not buf.isM4a
+    check buf.match() == typeApe
+
+  test "audio: voc":
+    let buf = @['C'.byte, 'r'.byte, 'e'.byte, 'a'.byte, 't'.byte, 'i'.byte,
+        'v'.byte, 'e'.byte, ' '.byte, 'V'.byte, 'o'.byte, 'i'.byte, 'c'.byte,
+        'e'.byte, ' '.byte, 'F'.byte, 'i'.byte, 'l'.byte, 'e'.byte, 0x1a'u8]
+    check buf.isVoc
+    check buf.match() == typeVoc
+
+  test "audio: au":
+    let buf = @['.'.byte, 's'.byte, 'n'.byte, 'd'.byte, 0x00'u8]
+    check buf.isAu
+    check buf.match() == typeAu
+
+  test "audio: wavpack":
+    let buf = @['w'.byte, 'v'.byte, 'p'.byte, 'k'.byte, 0x00'u8]
+    check buf.isWv
+    check buf.match() == typeWv
+
+  test "audio: ac3":
+    let buf = @[0x0b'u8, 0x77, 0x12, 0x34]
+    check buf.isAc3
+    check buf.match() == typeAc3
+
+  # application
+  test "application: wasm":
+    let buf = @[0x00'u8, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]
+    check buf.isWasm
+    check buf.match() == typeWasm
+    check buf.match().mime.value == "application/wasm"
+
+  test "application: dex":
+    var buf = newSeq[byte](40)
+    for i, c in "dex\n035\x00":
+      buf[i] = c.byte
+    buf[36] = 0x70
+    check buf.isDex
+    check buf.match() == typeDex
+
+  test "application: apk":
+    let buf = @[0x50'u8, 0x4b, 0x03, 0x04] & newSeq[byte](26) &
+      @['A'.byte, 'n'.byte, 'd'.byte, 'r'.byte, 'o'.byte, 'i'.byte, 'd'.byte,
+        'M'.byte, 'a'.byte, 'n'.byte, 'i'.byte, 'f'.byte, 'e'.byte, 's'.byte,
+        't'.byte, '.'.byte, 'x'.byte, 'm'.byte, 'l'.byte]
+    check buf.isApk
+    check not buf.isWar
+    check not buf.isJar
+    check buf.match() == typeApk
+
+  test "application: war":
+    let buf = @[0x50'u8, 0x4b, 0x03, 0x04] & newSeq[byte](60) &
+      @['W'.byte, 'E'.byte, 'B'.byte, '-'.byte, 'I'.byte, 'N'.byte, 'F'.byte,
+        '/'.byte]
+    check buf.isWar
+    check buf.match() == typeWar
+
+  test "application: jar":
+    let buf = @[0x50'u8, 0x4b, 0x03, 0x04] & newSeq[byte](60) &
+      @['M'.byte, 'E'.byte, 'T'.byte, 'A'.byte, '-'.byte, 'I'.byte, 'N'.byte,
+        'F'.byte, '/'.byte, 'M'.byte, 'A'.byte, 'N'.byte, 'I'.byte, 'F'.byte,
+        'E'.byte, 'S'.byte, 'T'.byte, '.'.byte, 'M'.byte, 'F'.byte]
+    check buf.isJar
+    check buf.match() == typeJar
 
   # document
   test "document: doc":
@@ -654,6 +836,24 @@ suite "proc matchFile":
   test "image: dwg":
     check matchFile(sampleFile("dwg")).mime.value == "image/vnd.dwg"
     check matchFile(sampleFile("dwg")).extension == "dwg"
+  test "image: icns":
+    check matchFile(sampleFile("icns")).mime.value == "image/x-icns"
+    check matchFile(sampleFile("icns")).extension == "icns"
+  test "image: dds":
+    check matchFile(sampleFile("dds")).mime.value == "image/x-dds"
+    check matchFile(sampleFile("dds")).extension == "dds"
+  test "image: ktx":
+    check matchFile(sampleFile("ktx")).mime.value == "image/ktx"
+    check matchFile(sampleFile("ktx")).extension == "ktx"
+  test "image: fits":
+    check matchFile(sampleFile("fits")).mime.value == "image/fits"
+    check matchFile(sampleFile("fits")).extension == "fits"
+  test "image: xcf":
+    check matchFile(sampleFile("xcf")).mime.value == "image/x-xcf"
+    check matchFile(sampleFile("xcf")).extension == "xcf"
+  test "image: jxl":
+    check matchFile(sampleFile("jxl")).mime.value == "image/jxl"
+    check matchFile(sampleFile("jxl")).extension == "jxl"
   test "image: heif":
     check matchFile(sampleFile("heif")).mime.value == "image/heif"
     check matchFile(sampleFile("heif")).extension == "heif"
@@ -749,6 +949,21 @@ suite "proc matchFile":
   test "archive: lz4":
     check matchFile(sampleFile("lz4")).mime.value == "application/x-lz4"
     check matchFile(sampleFile("lz4")).extension == "lz4"
+  test "archive: lzop":
+    check matchFile(sampleFile("lzop")).mime.value == "application/x-lzop"
+    check matchFile(sampleFile("lzop")).extension == "lzop"
+  test "archive: cpio":
+    check matchFile(sampleFile("cpio")).mime.value == "application/x-cpio"
+    check matchFile(sampleFile("cpio")).extension == "cpio"
+  test "archive: epub":
+    check matchFile(sampleFile("epub")).mime.value == "application/epub+zip"
+    check matchFile(sampleFile("epub")).extension == "epub"
+  test "archive: qcow2":
+    check matchFile(sampleFile("qcow2")).mime.value == "application/x-qcow2"
+    check matchFile(sampleFile("qcow2")).extension == "qcow2"
+  test "archive: vmdk":
+    check matchFile(sampleFile("vmdk")).mime.value == "application/x-vmdk"
+    check matchFile(sampleFile("vmdk")).extension == "vmdk"
 
   # audio
   test "audio: midi":
@@ -778,6 +993,27 @@ suite "proc matchFile":
   test "audio: aiff":
     check matchFile(sampleFile("aiff")).mime.value == "audio/x-aiff"
     check matchFile(sampleFile("aiff")).extension == "aiff"
+  test "audio: opus":
+    check matchFile(sampleFile("opus")).mime.value == "audio/opus"
+    check matchFile(sampleFile("opus")).extension == "opus"
+  test "audio: dff":
+    check matchFile(sampleFile("dff")).mime.value == "audio/x-dff"
+    check matchFile(sampleFile("dff")).extension == "dff"
+  test "audio: ape":
+    check matchFile(sampleFile("ape")).mime.value == "audio/ape"
+    check matchFile(sampleFile("ape")).extension == "ape"
+  test "audio: voc":
+    check matchFile(sampleFile("voc")).mime.value == "audio/x-voc"
+    check matchFile(sampleFile("voc")).extension == "voc"
+  test "audio: au":
+    check matchFile(sampleFile("au")).mime.value == "audio/basic"
+    check matchFile(sampleFile("au")).extension == "au"
+  test "audio: wavpack":
+    check matchFile(sampleFile("wv")).mime.value == "audio/x-wavpack"
+    check matchFile(sampleFile("wv")).extension == "wv"
+  test "audio: ac3":
+    check matchFile(sampleFile("ac3")).mime.value == "audio/ac3"
+    check matchFile(sampleFile("ac3")).extension == "ac3"
 
   # font
   test "font: woff":
@@ -792,6 +1028,9 @@ suite "proc matchFile":
   test "font: otf":
     check matchFile(sampleFile("otf")).mime.value == "application/font-sfnt"
     check matchFile(sampleFile("otf")).extension == "otf"
+  test "font: bdf":
+    check matchFile(sampleFile("bdf")).mime.value == "application/x-font-bdf"
+    check matchFile(sampleFile("bdf")).extension == "bdf"
   test "font: system ttf still matches when present":
     let path = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
     if fileExists(path):
@@ -863,6 +1102,24 @@ suite "proc matchFile":
       "application/vnd.oasis.opendocument.presentation"
     check matchFile(sampleFile("odp")).extension == "odp"
 
+  # application
+  test "application: wasm":
+    check matchFile(sampleFile("wasm")).mime.value == "application/wasm"
+    check matchFile(sampleFile("wasm")).extension == "wasm"
+  test "application: dex":
+    check matchFile(sampleFile("dex")).mime.value == "application/vnd.android.dex"
+    check matchFile(sampleFile("dex")).extension == "dex"
+  test "application: apk":
+    check matchFile(sampleFile("apk")).mime.value ==
+      "application/vnd.android.package-archive"
+    check matchFile(sampleFile("apk")).extension == "apk"
+  test "application: war":
+    check matchFile(sampleFile("war")).mime.value == "application/java-archive"
+    check matchFile(sampleFile("war")).extension == "war"
+  test "application: jar":
+    check matchFile(sampleFile("jar")).mime.value == "application/java-archive"
+    check matchFile(sampleFile("jar")).extension == "jar"
+
   # others
   test "returns empty when a file doesn't exist":
     check matchFile("hello.world").mime.value == ""
@@ -888,6 +1145,12 @@ suite "proc isXXXFile":
   test "image: heif": check isHeifFile(sampleFile("heif"))
   test "image: avif": check isAvifFile(sampleFile("avif"))
   test "image: exr": check isExrFile(sampleFile("exr"))
+  test "image: icns": check isIcnsFile(sampleFile("icns"))
+  test "image: dds": check isDdsFile(sampleFile("dds"))
+  test "image: ktx": check isKtxFile(sampleFile("ktx"))
+  test "image: fits": check isFitsFile(sampleFile("fits"))
+  test "image: xcf": check isXcfFile(sampleFile("xcf"))
+  test "image: jxl": check isJxlFile(sampleFile("jxl"))
   test "image: negative": check not isPngFile(sampleFile("jpeg"))
 
   # archive
@@ -919,7 +1182,20 @@ suite "proc isXXXFile":
   test "archive: macho": check isMachOFile(sampleFile("macho"))
   test "archive: parquet": check isParquetFile(sampleFile("parquet"))
   test "archive: lz4": check isLz4File(sampleFile("lz4"))
+  test "archive: lzop": check isLzopFile(sampleFile("lzop"))
+  test "archive: cpio": check isCpioFile(sampleFile("cpio"))
+  test "archive: epub": check isEpubFile(sampleFile("epub"))
+  test "archive: qcow2": check isQcow2File(sampleFile("qcow2"))
+  test "archive: vmdk": check isVmdkFile(sampleFile("vmdk"))
   test "archive: negative": check not isZipFile(sampleFile("gz"))
+
+  # application
+  test "application: wasm": check isWasmFile(sampleFile("wasm"))
+  test "application: dex": check isDexFile(sampleFile("dex"))
+  test "application: apk": check isApkFile(sampleFile("apk"))
+  test "application: war": check isWarFile(sampleFile("war"))
+  test "application: jar": check isJarFile(sampleFile("jar"))
+  test "application: negative": check not isApkFile(sampleFile("zip"))
 
   # audio
   test "audio: midi": check isMidiFile(sampleFile("mid"))
@@ -931,6 +1207,13 @@ suite "proc isXXXFile":
   test "audio: aac": check isAacFile(sampleFile("aac"))
   test "audio: m4a": check isM4aFile(sampleFile("m4a"))
   test "audio: aiff": check isAiffFile(sampleFile("aiff"))
+  test "audio: opus": check isOpusFile(sampleFile("opus"))
+  test "audio: dff": check isDffFile(sampleFile("dff"))
+  test "audio: ape": check isApeFile(sampleFile("ape"))
+  test "audio: voc": check isVocFile(sampleFile("voc"))
+  test "audio: au": check isAuFile(sampleFile("au"))
+  test "audio: wavpack": check isWvFile(sampleFile("wv"))
+  test "audio: ac3": check isAc3File(sampleFile("ac3"))
   test "audio: negative": check not isWavFile(sampleFile("mp3"))
 
   # document
@@ -950,6 +1233,7 @@ suite "proc isXXXFile":
   test "font: woff2": check isWoff2File(sampleFile("woff2"))
   test "font: ttf": check isTtfFile(sampleFile("ttf"))
   test "font: otf": check isOtfFile(sampleFile("otf"))
+  test "font: bdf": check isBdfFile(sampleFile("bdf"))
   test "font: negative": check not isWoffFile(sampleFile("woff2"))
 
   # video
