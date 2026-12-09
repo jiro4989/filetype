@@ -29,6 +29,8 @@ const
   typeDcm* = newFileType("application/dicom", "dcm")
   typeIso* = newFileType("application/x-iso9660-image", "iso")
   typeMachO* = newFileType("application/x-mach-binary", "macho")
+  typeZstd* = newFileType("application/zstd", "zst")
+  typeParquet* = newFileType("application/vnd.apache.parquet", "parquet")
 
   magicNumberGz = @[0x1f'u8, 0x8b, 0x8]
   magicNumberBz2 = @[0x42'u8, 0x5a, 0x68]
@@ -47,6 +49,8 @@ const
   magicNumberLz = @[0x4c'u8, 0x5a, 0x49, 0x50]
   magicNumberRpm = @[0xed'u8, 0xab, 0xee, 0xdb]
   magicNumberElf = @[0x7f'u8, 0x45, 0x4c, 0x46]
+  magicNumberZstd = @[0x28'u8, 0xb5, 0x2f, 0xfd]
+  magicNumberParquet = @[0x50'u8, 0x41, 0x52, 0x31]
 
 generateFunc Gz
 generateFunc Bz2
@@ -64,6 +68,8 @@ generateFunc Ar
 generateFunc Lz
 generateFunc Rpm
 generateFunc Elf
+generateFunc Zstd
+generateFunc Parquet
 
 func isZip*(buf: openArray[byte]): bool =
   if 3 < buf.len:
@@ -72,6 +78,83 @@ func isZip*(buf: openArray[byte]): bool =
            buf[2] in @[0x3'u8, 0x5, 0x7] and
            buf[3] in @[0x4'u8, 0x6, 0x8]
 generateFileFunc Zip
+
+func isTar*(buf: openArray[byte]): bool =
+  return 261 < buf.len and
+    buf[257] == 'u'.byte and buf[258] == 's'.byte and
+    buf[259] == 't'.byte and buf[260] == 'a'.byte and
+    buf[261] == 'r'.byte
+generateFileFunc Tar
+
+func isRar*(buf: openArray[byte]): bool =
+  return 6 < buf.len and
+    buf[0] == 'R'.byte and buf[1] == 'a'.byte and
+    buf[2] == 'r'.byte and buf[3] == 0x21'u8 and
+    buf[4] == 0x1a and buf[5] == 0x07 and
+    (buf[6] == 0x00 or buf[6] == 0x01)
+generateFileFunc Rar
+
+func isSwf*(buf: openArray[byte]): bool =
+  return 2 < buf.len and
+    (buf[0] == 'C'.byte or buf[0] == 'F'.byte) and
+    buf[1] == 'W'.byte and buf[2] == 'S'.byte
+generateFileFunc Swf
+
+func isCab*(buf: openArray[byte]): bool =
+  if buf.len <= 3:
+    return false
+  if buf[0] == 'M'.byte and buf[1] == 'S'.byte and
+      buf[2] == 'C'.byte and buf[3] == 'F'.byte:
+    return true
+  return buf[0] == 'I'.byte and buf[1] == 'S'.byte and
+    buf[2] == 'c'.byte and buf[3] == '('.byte
+generateFileFunc Cab
+
+func isZ*(buf: openArray[byte]): bool =
+  return 1 < buf.len and
+    buf[0] == 0x1f'u8 and
+    (buf[1] == 0xa0'u8 or buf[1] == 0x9d'u8)
+generateFileFunc Z
+
+func isEot*(buf: openArray[byte]): bool =
+  if buf.len <= 35:
+    return false
+  if buf[34] != 'L'.byte or buf[35] != 'P'.byte:
+    return false
+  if buf[8] == 0x02'u8 and buf[9] == 0x00 and buf[10] == 0x01:
+    return true
+  if buf[8] == 0x01'u8 and buf[9] == 0x00 and buf[10] == 0x00:
+    return true
+  return buf[8] == 0x02'u8 and buf[9] == 0x00 and buf[10] == 0x02
+generateFileFunc Eot
+
+func isDcm*(buf: openArray[byte]): bool =
+  return 131 < buf.len and
+    buf[128] == 'D'.byte and buf[129] == 'I'.byte and
+    buf[130] == 'C'.byte and buf[131] == 'M'.byte
+generateFileFunc Dcm
+
+func isMachO*(buf: openArray[byte]): bool =
+  if buf.len <= 3:
+    return false
+  if buf[0] == 0xfe'u8 and buf[1] == 0xed and
+      buf[2] == 0xfa and buf[3] == 0xce:
+    return true
+  if buf[0] == 0xfe'u8 and buf[1] == 0xed and
+      buf[2] == 0xfa and buf[3] == 0xcf:
+    return true
+  if buf[0] == 0xbe'u8 and buf[1] == 0xba and
+      buf[2] == 0xfe and buf[3] == 0xca:
+    return true
+  if buf[0] == 0xcf'u8 and buf[1] == 0xfa and
+      buf[2] == 0xed and buf[3] == 0xfe:
+    return true
+  if buf[0] == 0xce'u8 and buf[1] == 0xfa and
+      buf[2] == 0xed and buf[3] == 0xfe:
+    return true
+  return buf[0] == 0xca'u8 and buf[1] == 0xfe and
+    buf[2] == 0xba and buf[3] == 0xbe
+generateFileFunc MachO
 
 const
   archiveMatcher* = @[
@@ -92,5 +175,15 @@ const
     (typeLz, isLz),
     (typeRpm, isRpm),
     (typeElf, isElf),
+    (typeTar, isTar),
+    (typeRar, isRar),
+    (typeSwf, isSwf),
+    (typeCab, isCab),
+    (typeZ, isZ),
+    (typeZstd, isZstd),
+    (typeEot, isEot),
+    (typeDcm, isDcm),
+    (typeMachO, isMachO),
+    (typeParquet, isParquet),
   ]
 

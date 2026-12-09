@@ -55,11 +55,11 @@ Supported format
 =======   ======
 Type      Format
 =======   ======
-Image     jpeg, jp2, png, gif, webp, cr2, tiff, bmp, jxr, psd, ico, dwg
-Archive   gz, zip, bz2, 7z, pdf, exe, rtf, nes, crx, ps, xz, sqlite, deb, ar, lz, rpm, elf
-Audio     midi, ogg, flac, wav, amr, mp3, aac
+Image     jpeg, jp2, png, gif, webp, cr2, tiff, bmp, jxr, psd, ico, dwg, heif, avif, exr
+Archive   gz, zip, bz2, 7z, pdf, exe, rtf, nes, crx, ps, xz, sqlite, deb, ar, lz, rpm, elf, tar, rar, swf, cab, Z, zst, eot, dcm, macho, parquet
+Audio     midi, ogg, flac, wav, amr, mp3, aac, m4a, aiff
 Font      woff, woff2, ttf, otf
-Video     wmv, flv, avi, mpeg, mp4
+Video     wmv, flv, avi, mpeg, mp4, m4v, mkv, webm, mov, 3gp
 =======   ======
 
 LICENSE

@@ -20,15 +20,15 @@ suite "allMatchers":
     check items.len == dep.len
 
   test "wired matcher counts lock current implementation":
-    check imageMatcher.len == 12
-    check archiveMatcher.len == 17
-    check audioMatcher.len == 7
+    check imageMatcher.len == 15
+    check archiveMatcher.len == 27
+    check audioMatcher.len == 9
     check fontMatcher.len == 4
-    check videoMatcher.len == 5
+    check videoMatcher.len == 10
     var total = 0
     for matcher in allMatchers:
       total += matcher.len
-    check total == 45
+    check total == 65
 
 suite "proc match":
   test "returns empty for empty buffer":
@@ -133,6 +133,40 @@ suite "proc match":
     check buf.isDwg
     check buf.match() == typeDwg
 
+  test "image: heif major brand":
+    let buf = @[0x00'u8, 0x00, 0x00, 0x18, 'f'.byte, 't'.byte, 'y'.byte,
+        'p'.byte, 'h'.byte, 'e'.byte, 'i'.byte, 'c'.byte, 0x00'u8, 0x00, 0x00,
+        0x00, 'h'.byte, 'e'.byte, 'i'.byte, 'c'.byte, 'm'.byte, 'i'.byte,
+        'f'.byte, '1'.byte]
+    check buf.isHeif
+    check not buf.isAvif
+    check not buf.isMp4
+    check buf.match() == typeHeif
+    check buf.match().mime.value == "image/heif"
+
+  test "image: heif mif1 with heic compat":
+    let buf = @[0x00'u8, 0x00, 0x00, 0x18, 'f'.byte, 't'.byte, 'y'.byte,
+        'p'.byte, 'm'.byte, 'i'.byte, 'f'.byte, '1'.byte, 0x00'u8, 0x00, 0x00,
+        0x00, 'h'.byte, 'e'.byte, 'i'.byte, 'c'.byte]
+    check buf.isHeif
+    check buf.match() == typeHeif
+
+  test "image: avif major brand":
+    let buf = @[0x00'u8, 0x00, 0x00, 0x18, 'f'.byte, 't'.byte, 'y'.byte,
+        'p'.byte, 'a'.byte, 'v'.byte, 'i'.byte, 'f'.byte, 0x00'u8, 0x00, 0x00,
+        0x00, 'a'.byte, 'v'.byte, 'i'.byte, 'f'.byte, 'm'.byte, 'i'.byte,
+        'f'.byte, '1'.byte]
+    check buf.isAvif
+    check not buf.isHeif
+    check buf.match() == typeAvif
+    check buf.match().mime.value == "image/avif"
+
+  test "image: exr":
+    let buf = @[0x76'u8, 0x2f, 0x31, 0x01]
+    check buf.isExr
+    check buf.match() == typeExr
+    check buf.match().extension == "exr"
+
   # archive
   test "archive: gz":
     let buf = @[0x1f'u8, 0x8b, 0x08, 0x00]
@@ -225,6 +259,83 @@ suite "proc match":
     check buf.isElf
     check buf.match() == typeElf
 
+  test "archive: tar":
+    var buf = newSeq[byte](266)
+    buf[257] = 'u'.byte
+    buf[258] = 's'.byte
+    buf[259] = 't'.byte
+    buf[260] = 'a'.byte
+    buf[261] = 'r'.byte
+    check buf.isTar
+    check buf.match() == typeTar
+    check buf.match().mime.value == "application/x-tar"
+
+  test "archive: rar":
+    for variant in [@[0x52'u8, 0x61, 0x72, 0x21, 0x1a, 0x07, 0x00],
+        @[0x52'u8, 0x61, 0x72, 0x21, 0x1a, 0x07, 0x01]]:
+      check variant.isRar
+      check variant.match() == typeRar
+
+  test "archive: swf":
+    for variant in [@['C'.byte, 'W'.byte, 'S'.byte, 0x09'u8],
+        @['F'.byte, 'W'.byte, 'S'.byte, 0x09'u8]]:
+      check variant.isSwf
+      check variant.match() == typeSwf
+
+  test "archive: cab mscf":
+    let buf = @['M'.byte, 'S'.byte, 'C'.byte, 'F'.byte, 0x00'u8]
+    check buf.isCab
+    check buf.match() == typeCab
+
+  test "archive: cab isc":
+    let buf = @['I'.byte, 'S'.byte, 'c'.byte, '('.byte, 0x00'u8]
+    check buf.isCab
+    check buf.match() == typeCab
+
+  test "archive: compress":
+    for variant in [@[0x1f'u8, 0x9d, 0x90], @[0x1f'u8, 0xa0, 0x00]]:
+      check variant.isZ
+      check variant.match() == typeZ
+      check variant.match().extension == "Z"
+
+  test "archive: zstd":
+    let buf = @[0x28'u8, 0xb5, 0x2f, 0xfd, 0x00]
+    check buf.isZstd
+    check buf.match() == typeZstd
+    check buf.match().mime.value == "application/zstd"
+
+  test "archive: eot":
+    var buf = newSeq[byte](40)
+    buf[8] = 0x02
+    buf[9] = 0x00
+    buf[10] = 0x01
+    buf[34] = 'L'.byte
+    buf[35] = 'P'.byte
+    check buf.isEot
+    check buf.match() == typeEot
+
+  test "archive: dcm":
+    var buf = newSeq[byte](136)
+    buf[128] = 'D'.byte
+    buf[129] = 'I'.byte
+    buf[130] = 'C'.byte
+    buf[131] = 'M'.byte
+    check buf.isDcm
+    check buf.match() == typeDcm
+
+  test "archive: macho":
+    for variant in [@[0xfe'u8, 0xed, 0xfa, 0xce], @[0xfe'u8, 0xed, 0xfa, 0xcf],
+        @[0xbe'u8, 0xba, 0xfe, 0xca], @[0xcf'u8, 0xfa, 0xed, 0xfe],
+        @[0xce'u8, 0xfa, 0xed, 0xfe], @[0xca'u8, 0xfe, 0xba, 0xbe]]:
+      check variant.isMachO
+      check variant.match() == typeMachO
+
+  test "archive: parquet":
+    let buf = @['P'.byte, 'A'.byte, 'R'.byte, '1'.byte, 0x00'u8]
+    check buf.isParquet
+    check buf.match() == typeParquet
+    check buf.match().mime.value == "application/vnd.apache.parquet"
+
   # audio
   test "audio: midi":
     let buf = @[0x4d'u8, 0x54, 0x68, 0x64, 0x00]
@@ -267,6 +378,26 @@ suite "proc match":
     for buf in [@[0xff'u8, 0xf1, 0x50, 0x80], @[0xff'u8, 0xf9, 0x50, 0x80]]:
       check buf.isAac
       check buf.match() == typeAac
+
+  test "audio: m4a ftyp":
+    let buf = @[0x00'u8, 0x00, 0x00, 0x20, 'f'.byte, 't'.byte, 'y'.byte,
+        'p'.byte, 'M'.byte, '4'.byte, 'A'.byte, 0x20'u8]
+    check buf.isM4a
+    check buf.match() == typeM4a
+    check buf.match().mime.value == "audio/mp4"
+    check buf.match().extension == "m4a"
+
+  test "audio: m4a raw":
+    let buf = @['M'.byte, '4'.byte, 'A'.byte, ' '.byte, 0x00'u8]
+    check buf.isM4a
+    check buf.match() == typeM4a
+
+  test "audio: aiff":
+    let buf = @['F'.byte, 'O'.byte, 'R'.byte, 'M'.byte, 0x00'u8, 0x00, 0x00,
+        0x00, 'A'.byte, 'I'.byte, 'F'.byte, 'F'.byte]
+    check buf.isAiff
+    check not buf.isWav
+    check buf.match() == typeAiff
 
   # font
   test "font: woff":
@@ -326,6 +457,43 @@ suite "proc match":
     check buf.isMp4
     check buf.match() == typeMp4
 
+  test "video: m4v":
+    let buf = @[0x00'u8, 0x00, 0x00, 0x18, 'f'.byte, 't'.byte, 'y'.byte,
+        'p'.byte, 'M'.byte, '4'.byte, 'V'.byte, 0x20'u8]
+    check buf.isM4v
+    check not buf.isMp4
+    check buf.match() == typeM4v
+
+  test "video: mkv":
+    let buf = @[0x1a'u8, 0x45, 0xdf, 0xa3, 0x00, 0x00, 0x00, 0x00, 0x42, 0x82,
+        'm'.byte, 'a'.byte, 't'.byte, 'r'.byte, 'o'.byte, 's'.byte, 'k'.byte,
+        'a'.byte]
+    check buf.isMkv
+    check not buf.isWebm
+    check buf.match() == typeMkv
+
+  test "video: webm":
+    let buf = @[0x1a'u8, 0x45, 0xdf, 0xa3, 0x00, 0x00, 0x00, 0x00, 0x42, 0x82,
+        'w'.byte, 'e'.byte, 'b'.byte, 'm'.byte]
+    check buf.isWebm
+    check not buf.isMkv
+    check buf.match() == typeWebm
+
+  test "video: mov ftyp":
+    let buf = @[0x00'u8, 0x00, 0x00, 0x14, 'f'.byte, 't'.byte, 'y'.byte,
+        'p'.byte, 'q'.byte, 't'.byte, 0x20'u8, 0x20, 0x00, 0x00, 0x00, 0x00]
+    check buf.isMov
+    check not buf.isMp4
+    check buf.match() == typeMov
+
+  test "video: 3gp":
+    let buf = @[0x00'u8, 0x00, 0x00, 0x18, 'f'.byte, 't'.byte, 'y'.byte,
+        'p'.byte, '3'.byte, 'g'.byte, 'p'.byte, '4'.byte]
+    check buf.is3gp
+    check not buf.isMp4
+    check buf.match() == type3gp
+    check buf.match().mime.value == "video/3gpp"
+
 suite "proc matchFile":
   # image
   test "image: jpg":
@@ -367,6 +535,15 @@ suite "proc matchFile":
   test "image: dwg":
     check matchFile(sampleFile("dwg")).mime.value == "image/vnd.dwg"
     check matchFile(sampleFile("dwg")).extension == "dwg"
+  test "image: heif":
+    check matchFile(sampleFile("heif")).mime.value == "image/heif"
+    check matchFile(sampleFile("heif")).extension == "heif"
+  test "image: avif":
+    check matchFile(sampleFile("avif")).mime.value == "image/avif"
+    check matchFile(sampleFile("avif")).extension == "avif"
+  test "image: exr":
+    check matchFile(sampleFile("exr")).mime.value == "image/x-exr"
+    check matchFile(sampleFile("exr")).extension == "exr"
 
   # archive
   test "archive: gzip":
@@ -420,6 +597,36 @@ suite "proc matchFile":
   test "archive: elf":
     check matchFile(sampleFile("elf")).mime.value == "application/x-executable"
     check matchFile(sampleFile("elf")).extension == "elf"
+  test "archive: tar":
+    check matchFile(sampleFile("tar")).mime.value == "application/x-tar"
+    check matchFile(sampleFile("tar")).extension == "tar"
+  test "archive: rar":
+    check matchFile(sampleFile("rar")).mime.value == "application/vnd.rar"
+    check matchFile(sampleFile("rar")).extension == "rar"
+  test "archive: swf":
+    check matchFile(sampleFile("swf")).mime.value == "application/x-shockwave-flash"
+    check matchFile(sampleFile("swf")).extension == "swf"
+  test "archive: cab":
+    check matchFile(sampleFile("cab")).mime.value == "application/vnd.ms-cab-compressed"
+    check matchFile(sampleFile("cab")).extension == "cab"
+  test "archive: compress":
+    check matchFile(sampleFile("Z")).mime.value == "application/x-compress"
+    check matchFile(sampleFile("Z")).extension == "Z"
+  test "archive: zstd":
+    check matchFile(sampleFile("zst")).mime.value == "application/zstd"
+    check matchFile(sampleFile("zst")).extension == "zst"
+  test "archive: eot":
+    check matchFile(sampleFile("eot")).mime.value == "application/octet-stream"
+    check matchFile(sampleFile("eot")).extension == "eot"
+  test "archive: dcm":
+    check matchFile(sampleFile("dcm")).mime.value == "application/dicom"
+    check matchFile(sampleFile("dcm")).extension == "dcm"
+  test "archive: macho":
+    check matchFile(sampleFile("macho")).mime.value == "application/x-mach-binary"
+    check matchFile(sampleFile("macho")).extension == "macho"
+  test "archive: parquet":
+    check matchFile(sampleFile("parquet")).mime.value == "application/vnd.apache.parquet"
+    check matchFile(sampleFile("parquet")).extension == "parquet"
 
   # audio
   test "audio: midi":
@@ -443,6 +650,12 @@ suite "proc matchFile":
   test "audio: aac":
     check matchFile(sampleFile("aac")).mime.value == "audio/aac"
     check matchFile(sampleFile("aac")).extension == "aac"
+  test "audio: m4a":
+    check matchFile(sampleFile("m4a")).mime.value == "audio/mp4"
+    check matchFile(sampleFile("m4a")).extension == "m4a"
+  test "audio: aiff":
+    check matchFile(sampleFile("aiff")).mime.value == "audio/x-aiff"
+    check matchFile(sampleFile("aiff")).extension == "aiff"
 
   # font
   test "font: woff":
@@ -478,6 +691,21 @@ suite "proc matchFile":
   test "video: mp4":
     check matchFile(sampleFile("mp4")).mime.value == "video/mp4"
     check matchFile(sampleFile("mp4")).extension == "mp4"
+  test "video: m4v":
+    check matchFile(sampleFile("m4v")).mime.value == "video/x-m4v"
+    check matchFile(sampleFile("m4v")).extension == "m4v"
+  test "video: mkv":
+    check matchFile(sampleFile("mkv")).mime.value == "video/x-matroska"
+    check matchFile(sampleFile("mkv")).extension == "mkv"
+  test "video: webm":
+    check matchFile(sampleFile("webm")).mime.value == "video/webm"
+    check matchFile(sampleFile("webm")).extension == "webm"
+  test "video: mov":
+    check matchFile(sampleFile("mov")).mime.value == "video/quicktime"
+    check matchFile(sampleFile("mov")).extension == "mov"
+  test "video: 3gp":
+    check matchFile(sampleFile("3gp")).mime.value == "video/3gpp"
+    check matchFile(sampleFile("3gp")).extension == "3gp"
 
   # others
   test "returns empty when a file doesn't exist":
@@ -501,6 +729,9 @@ suite "proc isXXXFile":
   test "image: psd": check isPsdFile(sampleFile("psd"))
   test "image: ico": check isIcoFile(sampleFile("ico"))
   test "image: dwg": check isDwgFile(sampleFile("dwg"))
+  test "image: heif": check isHeifFile(sampleFile("heif"))
+  test "image: avif": check isAvifFile(sampleFile("avif"))
+  test "image: exr": check isExrFile(sampleFile("exr"))
   test "image: negative": check not isPngFile(sampleFile("jpeg"))
 
   # archive
@@ -521,6 +752,16 @@ suite "proc isXXXFile":
   test "archive: lz": check isLzFile(sampleFile("lz"))
   test "archive: rpm": check isRpmFile(sampleFile("rpm"))
   test "archive: elf": check isElfFile(sampleFile("elf"))
+  test "archive: tar": check isTarFile(sampleFile("tar"))
+  test "archive: rar": check isRarFile(sampleFile("rar"))
+  test "archive: swf": check isSwfFile(sampleFile("swf"))
+  test "archive: cab": check isCabFile(sampleFile("cab"))
+  test "archive: compress": check isZFile(sampleFile("Z"))
+  test "archive: zstd": check isZstdFile(sampleFile("zst"))
+  test "archive: eot": check isEotFile(sampleFile("eot"))
+  test "archive: dcm": check isDcmFile(sampleFile("dcm"))
+  test "archive: macho": check isMachOFile(sampleFile("macho"))
+  test "archive: parquet": check isParquetFile(sampleFile("parquet"))
   test "archive: negative": check not isZipFile(sampleFile("gz"))
 
   # audio
@@ -531,6 +772,8 @@ suite "proc isXXXFile":
   test "audio: amr": check isAmrFile(sampleFile("amr"))
   test "audio: mp3": check isMp3File(sampleFile("mp3"))
   test "audio: aac": check isAacFile(sampleFile("aac"))
+  test "audio: m4a": check isM4aFile(sampleFile("m4a"))
+  test "audio: aiff": check isAiffFile(sampleFile("aiff"))
   test "audio: negative": check not isWavFile(sampleFile("mp3"))
 
   # font
@@ -546,4 +789,9 @@ suite "proc isXXXFile":
   test "video: avi": check isAviFile(sampleFile("avi"))
   test "video: mpeg": check isMpegFile(sampleFile("mpeg"))
   test "video: mp4": check isMp4File(sampleFile("mp4"))
+  test "video: m4v": check isM4vFile(sampleFile("m4v"))
+  test "video: mkv": check isMkvFile(sampleFile("mkv"))
+  test "video: webm": check isWebmFile(sampleFile("webm"))
+  test "video: mov": check isMovFile(sampleFile("mov"))
+  test "video: 3gp": check is3gpFile(sampleFile("3gp"))
   test "video: negative": check not isMp4File(sampleFile("avi"))
