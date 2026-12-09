@@ -19,63 +19,531 @@ suite "allMatchers":
     let dep = items.deduplicate()
     check items.len == dep.len
 
-suite "proc matchFile":
+  test "wired matcher counts lock current implementation":
+    check imageMatcher.len == 12
+    check archiveMatcher.len == 17
+    check audioMatcher.len == 7
+    check fontMatcher.len == 4
+    check videoMatcher.len == 5
+    var total = 0
+    for matcher in allMatchers:
+      total += matcher.len
+    check total == 45
+
+suite "proc match":
+  test "returns empty for empty buffer":
+    let buf: seq[byte] = @[]
+    check buf.match() == FileType()
+    check buf.match().mime.value == ""
+    check buf.match().extension == ""
+
+  test "returns empty for short unknown buffer":
+    check @[0x00'u8].match() == FileType()
+    check @[0x00'u8, 0x01, 0x02].match().mime.value == ""
+
+  test "returns empty for text buffer":
+    let buf = @['p'.byte, 'a'.byte, 'c'.byte, 'k'.byte, 'a'.byte, 'g'.byte, 'e'.byte]
+    check buf.match() == FileType()
+
   # image
-  test "image: jpg": check matchFile(sampleFile("jpg")).mime.value == "image/jpeg"
-  test "image: jpeg": check matchFile(sampleFile("jpeg")).mime.value == "image/jpeg"
-  test "image: png": check matchFile(sampleFile("png")).mime.value == "image/png"
-  test "image: gif": check matchFile(sampleFile("gif")).mime.value == "image/gif"
-  test "image: webp": check matchFile(sampleFile("webp")).mime.value == "image/webp"
-  test "image: tiff": check matchFile(sampleFile("tiff")).mime.value == "image/tiff"
-  test "image: bmp": check matchFile(sampleFile("bmp")).mime.value == "image/bmp"
-  test "image: psd": check matchFile(sampleFile("psd")).mime.value == "image/vnd.adobe.photoshop"
-  test "image: ico": check matchFile(sampleFile("ico")).mime.value == "image/vnd.microsoft.icon"
+  test "image: jpeg":
+    let buf = @[0xff'u8, 0xd8, 0xff, 0xdb]
+    check buf.isJpeg
+    check not buf.isPng
+    check buf.match() == typeJpeg
+    check buf.match().mime.value == "image/jpeg"
+    check buf.match().extension == "jpg"
+
+  test "image: jpeg2000":
+    let buf = @[0x00'u8, 0x00, 0x00, 0x0c, 0x6a, 0x50, 0x20, 0x20, 0x0d, 0x0a, 0x87, 0x0a, 0x00]
+    check buf.isJpeg2000
+    check buf.match() == typeJpeg2000
+    check buf.match().mime.value == "image/jp2"
+    check buf.match().extension == "jp2"
+
+  test "image: png":
+    let buf = @[0x89'u8, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
+    check buf.isPng
+    check not buf.isJpeg
+    check buf.match() == typePng
+    check buf.match().extension == "png"
+
+  test "image: gif87a":
+    let buf = @['G'.byte, 'I'.byte, 'F'.byte, '8'.byte, '7'.byte, 'a'.byte]
+    check buf.isGif
+    check buf.match() == typeGif
+
+  test "image: gif89a":
+    let buf = @['G'.byte, 'I'.byte, 'F'.byte, '8'.byte, '9'.byte, 'a'.byte]
+    check buf.isGif
+    check buf.match() == typeGif
+    check buf.match().mime.value == "image/gif"
+    check buf.match().extension == "gif"
+
+  test "image: webp":
+    let buf = @['R'.byte, 'I'.byte, 'F'.byte, 'F'.byte, 0x00'u8, 0x00, 0x00, 0x00,
+        'W'.byte, 'E'.byte, 'B'.byte, 'P'.byte]
+    check buf.isWebp
+    check not buf.isWav
+    check not buf.isAvi
+    check buf.match() == typeWebp
+
+  test "image: cr2":
+    let buf = @[0x49'u8, 0x49, 0x2a, 0x00, 0x10, 0x00, 0x00, 0x00, 0x43, 0x52, 0x02]
+    check buf.isCr2
+    check not buf.isTiff
+    check buf.match() == typeCr2
+    check buf.match().extension == "cr2"
+
+  test "image: tiff little-endian":
+    let buf = @[0x49'u8, 0x49, 0x2a, 0x00, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]
+    check not buf.isCr2
+    check buf.isTiff
+    check buf.match() == typeTiff
+    check buf.match().mime.value == "image/tiff"
+    check buf.match().extension == "tif"
+
+  test "image: tiff big-endian":
+    let buf = @[0x4d'u8, 0x4d, 0x00, 0x2a, 0x00, 0x00, 0x00, 0x08, 0x00, 0x00, 0x00]
+    check buf.isTiff
+    check buf.match() == typeTiff
+
+  test "image: bmp":
+    let buf = @['B'.byte, 'M'.byte, 0x00'u8, 0x00]
+    check buf.isBmp
+    check buf.match() == typeBmp
+
+  test "image: jxr":
+    let buf = @[0x49'u8, 0x49, 0xbc, 0x00]
+    check buf.isJxr
+    check buf.match() == typeJxr
+
+  test "image: psd":
+    let buf = @[0x38'u8, 0x42, 0x50, 0x53, 0x00]
+    check buf.isPsd
+    check buf.match() == typePsd
+
+  test "image: ico":
+    let buf = @[0x00'u8, 0x00, 0x01, 0x00, 0x00]
+    check buf.isIco
+    check buf.match() == typeIco
+
+  test "image: dwg":
+    let buf = @[0x41'u8, 0x43, 0x31, 0x30, 0x00]
+    check buf.isDwg
+    check buf.match() == typeDwg
+
   # archive
-  test "archive: gzip": check matchFile(sampleFile("gz")).mime.value == "application/gzip"
-  test "archive: zip": check matchFile(sampleFile("zip")).mime.value == "application/zip"
-  test "archive: bzip2": check matchFile(sampleFile("bz2")).mime.value == "application/x-bzip2"
-  test "archive: 7z": check matchFile(sampleFile("7z")).mime.value == "application/x-7z-compressed"
-  test "archive: pdf": check matchFile(sampleFile("pdf")).mime.value == "application/pdf"
-  test "archive: exe": check matchFile(sampleFile("exe")).mime.value == "application/vnd.microsoft.portable-executable"
-  test "archive: ps": check matchFile(sampleFile("ps")).mime.value == "application/postscript"
-  test "archive: xz": check matchFile(sampleFile("xz")).mime.value == "application/x-xz"
-  test "archive: deb": check matchFile(sampleFile("deb")).mime.value == "application/vnd.debian.binary-package"
-  test "archive: rpm": check matchFile(sampleFile("rpm")).mime.value == "application/x-rpm"
-  test "archive: elf": check matchFile(sampleFile("elf")).mime.value == "application/x-executable"
+  test "archive: gz":
+    let buf = @[0x1f'u8, 0x8b, 0x08, 0x00]
+    check buf.isGz
+    check buf.match() == typeGz
+
+  test "archive: zip":
+    for variant in [@[0x50'u8, 0x4b, 0x03, 0x04], @[0x50'u8, 0x4b, 0x05, 0x06],
+        @[0x50'u8, 0x4b, 0x07, 0x08]]:
+      check variant.isZip
+      check variant.match() == typeZip
+
+  test "archive: bz2":
+    let buf = @[0x42'u8, 0x5a, 0x68, 0x39]
+    check buf.isBz2
+    check buf.match() == typeBz2
+
+  test "archive: 7z":
+    let buf = @[0x37'u8, 0x7a, 0xbc, 0xaf, 0x27, 0x1c]
+    check buf.is7z
+    check buf.match() == type7z
+
+  test "archive: pdf":
+    let buf = @[0x25'u8, 0x50, 0x44, 0x46, 0x2d]
+    check buf.isPdf
+    check not buf.isPs
+    check buf.match() == typePdf
+
+  test "archive: exe":
+    let buf = @[0x4d'u8, 0x5a, 0x90, 0x00]
+    check buf.isExe
+    check buf.match() == typeExe
+
+  test "archive: rtf":
+    let buf = @[0x7b'u8, 0x5c, 0x72, 0x74, 0x66, 0x31]
+    check buf.isRtf
+    check buf.match() == typeRtf
+
+  test "archive: nes":
+    let buf = @[0x4e'u8, 0x45, 0x53, 0x1a, 0x00]
+    check buf.isNes
+    check buf.match() == typeNes
+
+  test "archive: crx":
+    let buf = @[0x43'u8, 0x72, 0x32, 0x34, 0x00]
+    check buf.isCrx
+    check buf.match() == typeCrx
+
+  test "archive: ps":
+    let buf = @[0x25'u8, 0x21, 0x0a]
+    check buf.isPs
+    check not buf.isPdf
+    check buf.match() == typePs
+
+  test "archive: xz":
+    let buf = @[0xfd'u8, 0x37, 0x7a, 0x58, 0x5a, 0x00]
+    check buf.isXz
+    check buf.match() == typeXz
+
+  test "archive: sqlite":
+    let buf = @[0x53'u8, 0x51, 0x4c, 0x69, 0x74, 0x65, 0x20, 0x66]
+    check buf.isSqlite
+    check buf.match() == typeSqlite
+
+  test "archive: deb wins over ar":
+    let deb = @[0x21'u8, 0x3c, 0x61, 0x72, 0x63, 0x68, 0x3e, 0x0a, 0x64, 0x65,
+        0x62, 0x69, 0x61, 0x6e, 0x2d, 0x62, 0x69, 0x6e, 0x61, 0x72, 0x79]
+    check deb.isDeb
+    check deb.isAr
+    check deb.match() == typeDeb
+
+  test "archive: ar":
+    let buf = @[0x21'u8, 0x3c, 0x61, 0x72, 0x63, 0x68, 0x3e, 0x0a]
+    check buf.isAr
+    check not buf.isDeb
+    check buf.match() == typeAr
+
+  test "archive: lz":
+    let buf = @[0x4c'u8, 0x5a, 0x49, 0x50, 0x00]
+    check buf.isLz
+    check buf.match() == typeLz
+
+  test "archive: rpm":
+    let buf = @[0xed'u8, 0xab, 0xee, 0xdb, 0x00]
+    check buf.isRpm
+    check buf.match() == typeRpm
+
+  test "archive: elf":
+    let buf = @[0x7f'u8, 0x45, 0x4c, 0x46, 0x02]
+    check buf.isElf
+    check buf.match() == typeElf
+
   # audio
-  test "audio: midi": check matchFile(sampleFile("mid")).mime.value == "audio/midi"
-  test "audio: ogg": check matchFile(sampleFile("ogg")).mime.value == "audio/ogg"
-  test "audio: flac": check matchFile(sampleFile("flac")).mime.value == "audio/x-flac"
-  test "audio: wav": check matchFile(sampleFile("wav")).mime.value == "audio/x-wav"
-  test "audio: mp3": check matchFile(sampleFile("mp3")).mime.value == "audio/mpeg"
-  test "audio: aac": check matchFile(sampleFile("aac")).mime.value == "audio/aac"
+  test "audio: midi":
+    let buf = @[0x4d'u8, 0x54, 0x68, 0x64, 0x00]
+    check buf.isMidi
+    check buf.match() == typeMidi
+
+  test "audio: ogg":
+    let buf = @[0x4f'u8, 0x67, 0x67, 0x53, 0x00]
+    check buf.isOgg
+    check buf.match() == typeOgg
+
+  test "audio: flac":
+    let buf = @[0x66'u8, 0x4c, 0x61, 0x43, 0x00]
+    check buf.isFlac
+    check buf.match() == typeFlac
+
+  test "audio: wav":
+    let buf = @[0x52'u8, 0x49, 0x46, 0x46, 0x00, 0x00, 0x00, 0x00, 0x57, 0x41, 0x56, 0x45]
+    check buf.isWav
+    check not buf.isWebp
+    check not buf.isAvi
+    check buf.match() == typeWav
+
+  test "audio: amr":
+    let buf = @[0x23'u8, 0x21, 0x41, 0x4d, 0x52, 0x0a]
+    check buf.isAmr
+    check buf.match() == typeAmr
+
+  test "audio: mp3 id3":
+    let buf = @[0x49'u8, 0x44, 0x33, 0x04]
+    check buf.isMp3
+    check buf.match() == typeMp3
+
+  test "audio: mp3 frame":
+    let buf = @[0xff'u8, 0xfb, 0x90, 0x00]
+    check buf.isMp3
+    check buf.match() == typeMp3
+
+  test "audio: aac":
+    for buf in [@[0xff'u8, 0xf1, 0x50, 0x80], @[0xff'u8, 0xf9, 0x50, 0x80]]:
+      check buf.isAac
+      check buf.match() == typeAac
 
   # font
-  test "audio: ttf":
+  test "font: woff":
+    let buf = @[0x77'u8, 0x4f, 0x46, 0x46, 0x00, 0x01, 0x00, 0x00]
+    check buf.isWoff
+    check not buf.isWoff2
+    check buf.match() == typeWoff
+
+  test "font: woff2":
+    let buf = @[0x77'u8, 0x4f, 0x46, 0x32, 0x00, 0x01, 0x00, 0x00]
+    check buf.isWoff2
+    check not buf.isWoff
+    check buf.match() == typeWoff2
+
+  test "font: ttf":
+    let buf = @[0x00'u8, 0x01, 0x00, 0x00, 0x00]
+    check buf.isTtf
+    check buf.match() == typeTtf
+
+  test "font: otf":
+    let buf = @[0x4f'u8, 0x54, 0x54, 0x4f, 0x00]
+    check buf.isOtf
+    check buf.match() == typeOtf
+
+  # video
+  test "video: wmv":
+    let buf = @[0x30'u8, 0x26, 0xb2, 0x75, 0x8e, 0x66, 0xcf, 0x11, 0xa6, 0xd9]
+    check buf.isWmv
+    check buf.match() == typeWmv
+
+  test "video: flv":
+    let buf = @[0x46'u8, 0x4c, 0x56, 0x01, 0x00]
+    check buf.isFlv
+    check buf.match() == typeFlv
+
+  test "video: avi":
+    let buf = @[0x52'u8, 0x49, 0x46, 0x46, 0x00, 0x00, 0x00, 0x00, 0x41, 0x56, 0x49, 0x00]
+    check buf.isAvi
+    check not buf.isWav
+    check not buf.isWebp
+    check buf.match() == typeAvi
+
+  test "video: mpeg":
+    let buf = @[0x00'u8, 0x00, 0x01, 0xba]
+    check buf.isMpeg
+    check buf.match() == typeMpeg
+    check buf.match().extension == "mpg"
+
+  test "video: mpeg rejects out-of-range":
+    check not @[0x00'u8, 0x00, 0x01, 0xa0].isMpeg
+    check not @[0x00'u8, 0x00, 0x01, 0xc0].isMpeg
+    check @[0x00'u8, 0x00, 0x01, 0xb0].isMpeg
+    check @[0x00'u8, 0x00, 0x01, 0xbf].isMpeg
+
+  test "video: mp4":
+    let buf = @[0x00'u8, 0x00, 0x00, 0x1c, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d]
+    check buf.isMp4
+    check buf.match() == typeMp4
+
+suite "proc matchFile":
+  # image
+  test "image: jpg":
+    check matchFile(sampleFile("jpg")).mime.value == "image/jpeg"
+    check matchFile(sampleFile("jpg")).extension == "jpg"
+  test "image: jpeg":
+    check matchFile(sampleFile("jpeg")).mime.value == "image/jpeg"
+    check matchFile(sampleFile("jpeg")).extension == "jpg"
+  test "image: jp2":
+    check matchFile(sampleFile("jp2")).mime.value == "image/jp2"
+    check matchFile(sampleFile("jp2")).extension == "jp2"
+  test "image: png":
+    check matchFile(sampleFile("png")).mime.value == "image/png"
+    check matchFile(sampleFile("png")).extension == "png"
+  test "image: gif":
+    check matchFile(sampleFile("gif")).mime.value == "image/gif"
+    check matchFile(sampleFile("gif")).extension == "gif"
+  test "image: webp":
+    check matchFile(sampleFile("webp")).mime.value == "image/webp"
+    check matchFile(sampleFile("webp")).extension == "webp"
+  test "image: cr2":
+    check matchFile(sampleFile("cr2")).mime.value == "image/x-canon-cr2"
+    check matchFile(sampleFile("cr2")).extension == "cr2"
+  test "image: tiff":
+    check matchFile(sampleFile("tiff")).mime.value == "image/tiff"
+    check matchFile(sampleFile("tiff")).extension == "tif"
+  test "image: bmp":
+    check matchFile(sampleFile("bmp")).mime.value == "image/bmp"
+    check matchFile(sampleFile("bmp")).extension == "bmp"
+  test "image: jxr":
+    check matchFile(sampleFile("jxr")).mime.value == "image/vnd.ms-photo"
+    check matchFile(sampleFile("jxr")).extension == "jxr"
+  test "image: psd":
+    check matchFile(sampleFile("psd")).mime.value == "image/vnd.adobe.photoshop"
+    check matchFile(sampleFile("psd")).extension == "psd"
+  test "image: ico":
+    check matchFile(sampleFile("ico")).mime.value == "image/vnd.microsoft.icon"
+    check matchFile(sampleFile("ico")).extension == "ico"
+  test "image: dwg":
+    check matchFile(sampleFile("dwg")).mime.value == "image/vnd.dwg"
+    check matchFile(sampleFile("dwg")).extension == "dwg"
+
+  # archive
+  test "archive: gzip":
+    check matchFile(sampleFile("gz")).mime.value == "application/gzip"
+    check matchFile(sampleFile("gz")).extension == "gz"
+  test "archive: zip":
+    check matchFile(sampleFile("zip")).mime.value == "application/zip"
+    check matchFile(sampleFile("zip")).extension == "zip"
+  test "archive: bzip2":
+    check matchFile(sampleFile("bz2")).mime.value == "application/x-bzip2"
+    check matchFile(sampleFile("bz2")).extension == "bz2"
+  test "archive: 7z":
+    check matchFile(sampleFile("7z")).mime.value == "application/x-7z-compressed"
+    check matchFile(sampleFile("7z")).extension == "7z"
+  test "archive: pdf":
+    check matchFile(sampleFile("pdf")).mime.value == "application/pdf"
+    check matchFile(sampleFile("pdf")).extension == "pdf"
+  test "archive: exe":
+    check matchFile(sampleFile("exe")).mime.value == "application/vnd.microsoft.portable-executable"
+    check matchFile(sampleFile("exe")).extension == "exe"
+  test "archive: rtf":
+    check matchFile(sampleFile("rtf")).mime.value == "application/rtf"
+    check matchFile(sampleFile("rtf")).extension == "rtf"
+  test "archive: nes":
+    check matchFile(sampleFile("nes")).mime.value == "application/x-nintendo-nes-rom"
+    check matchFile(sampleFile("nes")).extension == "nes"
+  test "archive: crx":
+    check matchFile(sampleFile("crx")).mime.value == "application/x-google-chrome-extension"
+    check matchFile(sampleFile("crx")).extension == "crx"
+  test "archive: ps":
+    check matchFile(sampleFile("ps")).mime.value == "application/postscript"
+    check matchFile(sampleFile("ps")).extension == "ps"
+  test "archive: xz":
+    check matchFile(sampleFile("xz")).mime.value == "application/x-xz"
+    check matchFile(sampleFile("xz")).extension == "xz"
+  test "archive: sqlite":
+    check matchFile(sampleFile("sqlite")).mime.value == "application/vnd.sqlite3"
+    check matchFile(sampleFile("sqlite")).extension == "sqlite"
+  test "archive: deb":
+    check matchFile(sampleFile("deb")).mime.value == "application/vnd.debian.binary-package"
+    check matchFile(sampleFile("deb")).extension == "deb"
+  test "archive: ar":
+    check matchFile(sampleFile("ar")).mime.value == "application/x-unix-archive"
+    check matchFile(sampleFile("ar")).extension == "ar"
+  test "archive: lz":
+    check matchFile(sampleFile("lz")).mime.value == "application/x-lzip"
+    check matchFile(sampleFile("lz")).extension == "lz"
+  test "archive: rpm":
+    check matchFile(sampleFile("rpm")).mime.value == "application/x-rpm"
+    check matchFile(sampleFile("rpm")).extension == "rpm"
+  test "archive: elf":
+    check matchFile(sampleFile("elf")).mime.value == "application/x-executable"
+    check matchFile(sampleFile("elf")).extension == "elf"
+
+  # audio
+  test "audio: midi":
+    check matchFile(sampleFile("mid")).mime.value == "audio/midi"
+    check matchFile(sampleFile("mid")).extension == "mid"
+  test "audio: ogg":
+    check matchFile(sampleFile("ogg")).mime.value == "audio/ogg"
+    check matchFile(sampleFile("ogg")).extension == "ogg"
+  test "audio: flac":
+    check matchFile(sampleFile("flac")).mime.value == "audio/x-flac"
+    check matchFile(sampleFile("flac")).extension == "flac"
+  test "audio: wav":
+    check matchFile(sampleFile("wav")).mime.value == "audio/x-wav"
+    check matchFile(sampleFile("wav")).extension == "wav"
+  test "audio: amr":
+    check matchFile(sampleFile("amr")).mime.value == "audio/amr"
+    check matchFile(sampleFile("amr")).extension == "amr"
+  test "audio: mp3":
+    check matchFile(sampleFile("mp3")).mime.value == "audio/mpeg"
+    check matchFile(sampleFile("mp3")).extension == "mp3"
+  test "audio: aac":
+    check matchFile(sampleFile("aac")).mime.value == "audio/aac"
+    check matchFile(sampleFile("aac")).extension == "aac"
+
+  # font
+  test "font: woff":
+    check matchFile(sampleFile("woff")).mime.value == "application/font-woff"
+    check matchFile(sampleFile("woff")).extension == "woff"
+  test "font: woff2":
+    check matchFile(sampleFile("woff2")).mime.value == "application/font-woff"
+    check matchFile(sampleFile("woff2")).extension == "woff2"
+  test "font: ttf fixture":
+    check matchFile(sampleFile("ttf")).mime.value == "application/font-sfnt"
+    check matchFile(sampleFile("ttf")).extension == "ttf"
+  test "font: otf":
+    check matchFile(sampleFile("otf")).mime.value == "application/font-sfnt"
+    check matchFile(sampleFile("otf")).extension == "otf"
+  test "font: system ttf still matches when present":
     let path = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"
     if fileExists(path):
-      echo path & " exists"
       check matchFile(path).mime.value == "application/font-sfnt"
 
   # video
-  test "video: wmv": check matchFile(sampleFile("wmv")).mime.value == "video/x-ms-wmv"
-  test "video: flv": check matchFile(sampleFile("flv")).mime.value == "video/x-flv"
-  test "video: avi": check matchFile(sampleFile("avi")).mime.value == "video/x-msvideo"
-  test "video: mpeg": check matchFile(sampleFile("mpeg")).mime.value == "video/mpeg"
-  test "video: mp4": check matchFile(sampleFile("mp4")).mime.value == "video/mp4"
+  test "video: wmv":
+    check matchFile(sampleFile("wmv")).mime.value == "video/x-ms-wmv"
+    check matchFile(sampleFile("wmv")).extension == "wmv"
+  test "video: flv":
+    check matchFile(sampleFile("flv")).mime.value == "video/x-flv"
+    check matchFile(sampleFile("flv")).extension == "flv"
+  test "video: avi":
+    check matchFile(sampleFile("avi")).mime.value == "video/x-msvideo"
+    check matchFile(sampleFile("avi")).extension == "avi"
+  test "video: mpeg":
+    check matchFile(sampleFile("mpeg")).mime.value == "video/mpeg"
+    check matchFile(sampleFile("mpeg")).extension == "mpg"
+  test "video: mp4":
+    check matchFile(sampleFile("mp4")).mime.value == "video/mp4"
+    check matchFile(sampleFile("mp4")).extension == "mp4"
 
   # others
-  test "returns empty when a file doesn't exist": check matchFile(
-      "hello.world").mime.value == ""
+  test "returns empty when a file doesn't exist":
+    check matchFile("hello.world").mime.value == ""
+    check matchFile("hello.world") == FileType()
+  test "returns empty for plain text files":
+    check matchFile(sampleFile("go")) == FileType()
+    check matchFile(sampleFile("nim")) == FileType()
 
 suite "proc isXXXFile":
   # image
   test "image: jpg": check isJpegFile(sampleFile("jpeg"))
+  test "image: jp2": check isJpeg2000File(sampleFile("jp2"))
   test "image: png": check isPngFile(sampleFile("png"))
+  test "image: gif": check isGifFile(sampleFile("gif"))
+  test "image: webp": check isWebpFile(sampleFile("webp"))
+  test "image: cr2": check isCr2File(sampleFile("cr2"))
+  test "image: tiff": check isTiffFile(sampleFile("tiff"))
+  test "image: bmp": check isBmpFile(sampleFile("bmp"))
+  test "image: jxr": check isJxrFile(sampleFile("jxr"))
+  test "image: psd": check isPsdFile(sampleFile("psd"))
+  test "image: ico": check isIcoFile(sampleFile("ico"))
+  test "image: dwg": check isDwgFile(sampleFile("dwg"))
+  test "image: negative": check not isPngFile(sampleFile("jpeg"))
+
   # archive
-  test "archive: gzip": check isGZFile(sampleFile("gz"))
+  test "archive: gzip": check isGzFile(sampleFile("gz"))
   test "archive: zip": check isZipFile(sampleFile("zip"))
+  test "archive: bzip2": check isBz2File(sampleFile("bz2"))
+  test "archive: 7z": check is7zFile(sampleFile("7z"))
+  test "archive: pdf": check isPdfFile(sampleFile("pdf"))
+  test "archive: exe": check isExeFile(sampleFile("exe"))
+  test "archive: rtf": check isRtfFile(sampleFile("rtf"))
+  test "archive: nes": check isNesFile(sampleFile("nes"))
+  test "archive: crx": check isCrxFile(sampleFile("crx"))
+  test "archive: ps": check isPsFile(sampleFile("ps"))
+  test "archive: xz": check isXzFile(sampleFile("xz"))
+  test "archive: sqlite": check isSqliteFile(sampleFile("sqlite"))
+  test "archive: deb": check isDebFile(sampleFile("deb"))
+  test "archive: ar": check isArFile(sampleFile("ar"))
+  test "archive: lz": check isLzFile(sampleFile("lz"))
+  test "archive: rpm": check isRpmFile(sampleFile("rpm"))
+  test "archive: elf": check isElfFile(sampleFile("elf"))
+  test "archive: negative": check not isZipFile(sampleFile("gz"))
+
   # audio
+  test "audio: midi": check isMidiFile(sampleFile("mid"))
+  test "audio: ogg": check isOggFile(sampleFile("ogg"))
+  test "audio: flac": check isFlacFile(sampleFile("flac"))
   test "audio: wav": check isWavFile(sampleFile("wav"))
+  test "audio: amr": check isAmrFile(sampleFile("amr"))
+  test "audio: mp3": check isMp3File(sampleFile("mp3"))
+  test "audio: aac": check isAacFile(sampleFile("aac"))
+  test "audio: negative": check not isWavFile(sampleFile("mp3"))
+
+  # font
+  test "font: woff": check isWoffFile(sampleFile("woff"))
+  test "font: woff2": check isWoff2File(sampleFile("woff2"))
+  test "font: ttf": check isTtfFile(sampleFile("ttf"))
+  test "font: otf": check isOtfFile(sampleFile("otf"))
+  test "font: negative": check not isWoffFile(sampleFile("woff2"))
+
   # video
+  test "video: wmv": check isWmvFile(sampleFile("wmv"))
+  test "video: flv": check isFlvFile(sampleFile("flv"))
+  test "video: avi": check isAviFile(sampleFile("avi"))
+  test "video: mpeg": check isMpegFile(sampleFile("mpeg"))
   test "video: mp4": check isMp4File(sampleFile("mp4"))
+  test "video: negative": check not isMp4File(sampleFile("avi"))
